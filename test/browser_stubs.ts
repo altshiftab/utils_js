@@ -65,6 +65,9 @@ export interface Stubs {
     visibilityState: DocumentVisibilityState;
     now: number;
     transitionCount: number;
+    // What the next transition started ends with: its finished promise, resolved at once where unset,
+    // as a transition with nothing to animate ends.
+    transitionFinished: Promise<void> | null;
     // The key of the Navigation API's current history entry, which a test moves as it navigates.
     navigationEntryKey: string;
     dispatch(type: string, event?: unknown): Promise<void>;
@@ -123,6 +126,7 @@ export function installStubs(options: StubOptions = {}): Stubs {
         visibilityState: "visible",
         now: 1_000_000,
         transitionCount: 0,
+        transitionFinished: null,
         navigationEntryKey: "entry-0",
         dispatch: (type, event) => fire(listeners, type, event),
         dispatchDocument: (type, event) => fire(documentListeners, type, event),
@@ -148,7 +152,9 @@ export function installStubs(options: StubOptions = {}): Stubs {
     if (viewTransitions) {
         documentStub.startViewTransition = (callback: () => unknown) => {
             stubs.transitionCount++;
-            return {updateCallbackDone: Promise.resolve(callback())};
+            const finished = stubs.transitionFinished ?? Promise.resolve();
+            stubs.transitionFinished = null;
+            return {updateCallbackDone: Promise.resolve(callback()), finished};
         };
     }
 
