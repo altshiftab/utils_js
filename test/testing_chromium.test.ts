@@ -136,6 +136,42 @@ test("cookies are set before the page is opened, and what closes with the page i
     await assert.rejects(fetch(`${own.origin}/index.html`), "the server is gone");
 });
 
+// A service that insists on its own name is reached at a server of the test's own by mapping the name
+// there, and is a secure context over plain HTTP only where it is declared one.
+test("the browser is given the flags asked for", async () => {
+    const own = await serveDirectory(join(directory, "site"));
+    const host = "login.flags.test";
+    const origin = `http://${host}:${new URL(own.origin).port}`;
+    const mapped = [`--host-resolver-rules=MAP ${host} ${new URL(own.origin).hostname}`, "--no-proxy-server"];
+    const testCases = [
+        {name: "the name mapped", args: mapped, secure: false, cookie: ""},
+        {
+            name: "the name mapped, as a secure origin",
+            args: [...mapped, `--unsafely-treat-insecure-origin-as-secure=${origin}`],
+            secure: true,
+            cookie: "session=s1",
+        },
+    ];
+    try {
+        for (const testCase of testCases) {
+            const flagged = await Page.open(`${origin}/index.html`, {
+                args: testCase.args,
+                cookies: [{name: "session", value: "s1", url: origin, secure: true}],
+                ready: "window.ready === true",
+            });
+            try {
+                assert.equal(await flagged.evaluate("location.host"), new URL(origin).host, `${testCase.name}: the host`);
+                assert.equal(await flagged.evaluate("isSecureContext"), testCase.secure, `${testCase.name}: a secure context`);
+                assert.equal(await flagged.evaluate("document.cookie"), testCase.cookie, `${testCase.name}: the Secure cookie`);
+            } finally {
+                await flagged.close();
+            }
+        }
+    } finally {
+        await own.close();
+    }
+});
+
 // profiles are the browsers' profile directories left in the temporary directory.
 async function profiles(): Promise<string[]> {
     return (await readdir(tmpdir())).filter(name => name.startsWith("altshift-chromium-"));

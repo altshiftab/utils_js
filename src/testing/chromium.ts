@@ -137,6 +137,12 @@ export interface OpenOptions {
     // close is what else ends with the page, such as the server it was opened from. It is called
     // also when the page cannot be opened.
     close?: () => Promise<void>;
+    // args are passed to the browser as they are, after its own: --host-resolver-rules, to reach a
+    // name a service insists on at a server of the test's own, with --no-proxy-server, so that a
+    // proxy the environment names is not asked for it instead; and
+    // --unsafely-treat-insecure-origin-as-secure, for that origin to be a secure context over plain
+    // HTTP, with Web Crypto and Secure cookies, as it is in production over HTTPS.
+    args?: string[];
 }
 
 type CdpMessage = {
@@ -191,6 +197,7 @@ export class Page {
                 `--user-data-dir=${profile}`,
                 "--remote-debugging-port=0",
                 ...sandbox,
+                ...options.args ?? [],
                 "about:blank",
             ], {
                 stdio: ["ignore", "ignore", "pipe"],
