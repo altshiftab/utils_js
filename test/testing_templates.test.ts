@@ -145,3 +145,55 @@ test("an event with the fields a listener reads", () => {
     assert.equal((event as unknown as {key: string}).key, "Enter");
     assert.equal(event.target, target);
 });
+
+// A browser clears where an event was dispatched once the dispatch is over, so a listener reads its
+// target before its first await and not after: one that reads it later finds null, as it would in a
+// page, whether it is a function or an object, and whether it returned or threw.
+test("an event fired is the listener's to read until it awaits", async () => {
+    const select = {value: "a1"};
+    type Read = {target: unknown, currentTarget: unknown};
+    const testCases: {name: string, fire(listener: (event: Event) => Promise<void>): Event}[] = [
+        {
+            name: "a function",
+            fire: listener => renderedTemplate(html`<select @change=${listener}></select>`)
+                .fire("change", "<select", withFields(new Event("change"), {target: select, currentTarget: select})),
+        },
+        {
+            name: "an object's handleEvent",
+            fire: listener => renderedTemplate(html`<select @change=${{handleEvent: listener}}></select>`)
+                .fire("change", "<select", withFields(new Event("change"), {target: select, currentTarget: select})),
+        },
+    ];
+    for (const testCase of testCases) {
+        const before: Read[] = [];
+        const after: Read[] = [];
+        let done: Promise<void> = Promise.resolve();
+        const event = testCase.fire(event => done = (async () => {
+            before.push({target: event.target, currentTarget: event.currentTarget});
+            await null;
+            after.push({target: event.target, currentTarget: event.currentTarget});
+        })());
+        await done;
+        assert.deepEqual(before, [{target: select, currentTarget: select}], `${testCase.name}: before it awaits`);
+        assert.deepEqual(after, [{target: null, currentTarget: null}], `${testCase.name}: after`);
+        assert.equal(event.target, null, `${testCase.name}: once fired`);
+    }
+});
+
+test("an event fired at a listener that throws is cleared all the same", () => {
+    const event = withFields(new Event("change"), {target: {value: "a1"}});
+    const listener = (): void => {
+        throw new Error("refused");
+    };
+    assert.throws(() => renderedTemplate(html`<select @change=${listener}></select>`).fire("change", "<select", event), /refused/);
+    assert.equal(event.target, null);
+});
+
+// A test that defines the target itself, so that it cannot be defined again, keeps it.
+test("a target that cannot be defined again is left as it is", () => {
+    const target = {value: "a1"};
+    const event = new Event("change");
+    Object.defineProperty(event, "target", {value: target});
+    renderedTemplate(html`<select @change=${() => undefined}></select>`).fire("change", "<select", event);
+    assert.equal(event.target, target);
+});

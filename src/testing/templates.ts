@@ -220,12 +220,18 @@ export class Rendered {
 
     // fire calls the listener bound for the event on the one element whose opening tag has the text, as
     // Lit calls it: a function with the component, if one was read, as this, and an object's handleEvent.
+    // Once the listener returns, or awaits for the first time, the event is left as a browser leaves one
+    // it has dispatched: see endDispatch.
     fire(type: string, tagHas: string, event: Event = new Event(type, {cancelable: true})): Event {
         const listener = this.bound(`@${type}`, tagHas);
-        if (typeof listener === "function") {
-            listener.call(this.host, event);
-        } else {
-            (listener as EventListenerObject).handleEvent(event);
+        try {
+            if (typeof listener === "function") {
+                listener.call(this.host, event);
+            } else {
+                (listener as EventListenerObject).handleEvent(event);
+            }
+        } finally {
+            endDispatch(event);
         }
         return event;
     }
@@ -242,10 +248,30 @@ export function renderedTemplate(value: unknown): Rendered {
     return new Rendered(value);
 }
 
-// withFields is an event of the type, with what a listener reads of it that a plain Event lacks.
+// The fields of an event that name where it was dispatched, which a browser clears once the dispatch is
+// over: currentTarget always, and target for an event dispatched inside a shadow root, as a
+// component's elements are. There it is null where the event stayed inside the root, and the
+// outermost host where it left it, neither of which is the element a listener was called for.
+const dispatchFields = ["target", "currentTarget", "srcElement"];
+
+// endDispatch clears where the event was dispatched, as a browser does once it is over, so that a
+// listener that reads it after an await, as an async handler may, finds null there rather than the
+// element a test gave it, and fails as it would in a page. A field a test defined itself, and made
+// so that it cannot be defined again, is left as it is.
+function endDispatch(event: Event): void {
+    for (const name of dispatchFields) {
+        if (Object.getOwnPropertyDescriptor(event, name)?.configurable) {
+            Object.defineProperty(event, name, {value: null, configurable: true});
+        }
+    }
+}
+
+// withFields is an event of the type, with what a listener reads of it that a plain Event lacks. Where
+// it was dispatched, its target or currentTarget, is what the listener reads until fire is over: see
+// endDispatch.
 export function withFields<T extends Event>(event: T, fields: Record<string, unknown>): T {
     for (const [name, value] of Object.entries(fields)) {
-        Object.defineProperty(event, name, {value});
+        Object.defineProperty(event, name, {value, configurable: true});
     }
     return event;
 }
