@@ -1,6 +1,6 @@
 {
     "name": "@altshiftab/utils",
-    "version": "0.0.32",
+    "version": "0.0.33",
     "license": "MIT",
     "type": "module",
     "repository": {
@@ -70,6 +70,10 @@
         "./browser/text_offsets": {
             "import": "./dist/browser/text_offsets.js",
             "types": "./dist/browser/text_offsets.d.ts"
+        },
+        "./countries": {
+            "import": "./dist/countries/countries.js",
+            "types": "./dist/countries/countries.d.ts"
         },
         "./browser/locale": {
             "import": "./dist/browser/locale.js",
